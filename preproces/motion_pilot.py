@@ -137,6 +137,7 @@ def clusters(residual, active, tolerance=1.1):
 
 
 def measure(x, y, args):
+    """Compare consecutive clips using L2-normalized patch embeddings."""
     scores = x @ y.T
     prob = (scores / args.tau).softmax(-1).numpy()
     s = scores.numpy()
@@ -144,6 +145,7 @@ def measure(x, y, args):
     raw = XY[dst] - XY
     magnitude = np.linalg.norm(raw, axis=1)
     confidence = s.max(1)
+    # Each destination must also select its source as the best reverse match.
     valid = (s.argmax(0)[dst] == np.arange(len(XY))) & (confidence >= args.sim)
     valid &= magnitude <= args.max_jump  # include zero motion in the global estimate
     global_ok = valid.sum() >= 12
@@ -152,6 +154,7 @@ def measure(x, y, args):
     length = np.linalg.norm(residual, axis=1)
     active = valid & (length >= .5) & global_ok
     hm = entropy(prob).clip(0, 1)
+    # Each row collects active neighbors around one source patch.
     local = (NEAR <= args.radius) & active[None, :]
     support = local.sum(1)
     weights = local * confidence[None, :]
@@ -164,6 +167,7 @@ def measure(x, y, args):
     coherence = np.linalg.norm(weights @ residual, axis=1) / (weights @ length + 1e-9)
     coherence = np.where(reliable, coherence.clip(0, 1), np.nan)
     strength = np.where(active, length / (length + args.sigma), 0.)
+    # Preserve missing evidence as NaN in the maps and give it zero score.
     cscore = strength * np.nan_to_num(coherence)
     escore = strength * np.nan_to_num(1 - hd)
     labels = clusters(residual, active)
